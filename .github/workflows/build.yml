@@ -1,0 +1,37 @@
+name: Build experimental PS4 plugin
+on: [workflow_dispatch, push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install host build tools
+        run: sudo apt-get update && sudo apt-get install -y clang lld llvm build-essential curl
+      - name: Test the color parser
+        run: make test
+      - name: Download OpenOrbis and GoldHEN SDK
+        run: |
+          mkdir -p "$RUNNER_TEMP/orbis"
+          curl -fL --retry 3 https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/download/v0.5.4/toolchain-llvm-18.tar.gz -o "$RUNNER_TEMP/orbis.tar.gz"
+          tar -xzf "$RUNNER_TEMP/orbis.tar.gz" -C "$RUNNER_TEMP/orbis"
+          link=$(find "$RUNNER_TEMP/orbis" -name link.x -print -quit)
+          test -n "$link"
+          echo "OO_PS4_TOOLCHAIN=$(dirname "$link")" >> "$GITHUB_ENV"
+          git clone https://github.com/GoldHEN/GoldHEN_Plugins_SDK.git "$RUNNER_TEMP/goldhen-sdk"
+          git -C "$RUNNER_TEMP/goldhen-sdk" checkout bcea3c7ef01dac6d7f9f49ebf9e90fe66d86f5f7
+          echo "GOLDHEN_SDK=$RUNNER_TEMP/goldhen-sdk" >> "$GITHUB_ENV"
+      - name: Build the plugin
+        run: |
+          make -C "$GOLDHEN_SDK" PRINTF=1 DEBUGFLAGS=1
+          make
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ds4-color-experimental
+          path: |
+            build/ds4_color.prx
+            ds4_color.txt
+          if-no-files-found: error
